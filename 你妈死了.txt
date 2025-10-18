@@ -1,0 +1,1045 @@
+--[[
+    @title: Custom UI Library (Extracted from fatality.universal)
+    @author: Refactored by Grok (based on sleeperweda's original)
+    @description: A standalone, modular UI library for Roblox. Load with loadstring or require.
+    Usage:
+        local UI = loadstring(game:HttpGet("URL_TO_THIS_LIB"))()
+        local Window = UI:Create({title = "My UI"})
+        local Tab = Window:Tab("Tab Name")
+        local Section = Tab:Section("Section Name", "left")
+        Section:Toggle({title = "Toggle", default = false, callback = function(bool) end})
+        -- And so on for other components.
+]]
+
+local UI Library = {}
+local Library = UI Library
+
+-- Services (localized for efficiency)
+local playerService = game:GetService("Players")
+local coreguiService = game:GetService("CoreGui")
+local tweenService = game:GetService("TweenService")
+local inputService = game:GetService("UserInputService")
+local rsService = game:GetService("RunService")
+local textService = game:GetService("TextService")
+local replicatedStorage = game:GetService("ReplicatedStorage")
+
+local LocalPlayer = playerService.LocalPlayer
+local Mouse = LocalPlayer:GetMouse()
+
+-- Math and Table locals (from original)
+local math = math
+local table = table
+local Vector2 = Vector2
+local Vector3 = Vector3
+local UDim2 = UDim2
+local CFrame = CFrame
+local Color3 = Color3
+local Instance = Instance.new
+local task = task
+local Enum = Enum
+
+-- Localized functions (from original)
+local MathHuge = math.huge
+local MathFloor = math.floor
+local TableInsert = table.insert
+local Vector2New = Vector2.new
+local Vector3New = Vector3.new
+local UDim2New = UDim2.new
+local CFrameNew = CFrame.new
+local Color3FromRGB = Color3.fromRGB
+local TaskWait = task.wait
+local TweenInfo = TweenInfo.new
+
+-- Global theme (from original)
+getgenv().theme = getgenv().theme or { accent = Color3FromRGB(168, 157, 159) }
+local theme = getgenv().theme
+local theme_event = getgenv().theme_event or Instance.new('BindableEvent')
+getgenv().theme_event = theme_event
+
+-- Module Handler (simplified for lib)
+local function include(modname)
+    -- In a full lib, this could load external modules; for now, assume internal
+    return nil -- Placeholder; extend as needed
+end
+
+-- Base Modules (from original do blocks)
+local Modules = {
+    Connect = function(onething, secondthing)
+        return onething:Connect(secondthing)
+    end,
+    DrawingClass = setmetatable({Objects = {}}, {
+        __call = function(self, args)
+            if args then
+                local obj = Drawing.new(args[1])
+                for prop, val in pairs(args[2] or {}) do
+                    obj[prop] = val
+                end
+                table.insert(self.Objects, obj)
+                return obj
+            end
+        end
+    }),
+    lerp = function(a, b, t)
+        return a + (b - a) * t
+    end,
+    Loops = {
+        Heartbeat = {},
+        RenderStepped = {},
+        AddToHeartbeat = function(self, name, func)
+            if not self.Heartbeat[name] then
+                self.Heartbeat[name] = rsService.Heartbeat:Connect(func)
+            end
+        end,
+        RemoveFromHeartbeat = function(self, name)
+            if self.Heartbeat[name] then
+                self.Heartbeat[name]:Disconnect()
+                self.Heartbeat[name] = nil
+            end
+        end,
+        AddToRenderStepped = function(self, name, func)
+            if not self.RenderStepped[name] then
+                self.RenderStepped[name] = rsService.RenderStepped:Connect(func)
+            end
+        end,
+        RemoveFromRenderStepped = function(self, name)
+            if self.RenderStepped[name] then
+                self.RenderStepped[name]:Disconnect()
+                self.RenderStepped[name] = nil
+            end
+        end
+    },
+    PerlinNoise = function(offset, speed, time)
+        local value = math.noise(time * speed + offset)
+        return math.clamp(value, -0.5, 0.5)
+    end
+}
+
+-- UI Helpers (from original)
+local function RichTextToNormalText(str)
+    local output = str
+    while true do
+        if not output:find("<") and not output:find(">") then break end
+        if (output:find("<") and not output:find(">")) or (output:find(">") and not output:find("<")) then
+            error("Invalid RichText")
+        end
+        output = output:gsub(output:sub(output:find("<"), output:find(">")), "", 1)
+        TaskWait()
+    end
+    return output
+end
+
+local function GetTextBoundary(Text, Font, Size, Resolution)
+    Resolution = Resolution or Vector2New(1920, 1080)
+    local bounds = textService:GetTextSize(Text, Size, Font, Resolution)
+    return bounds.X, bounds.Y
+end
+
+-- Key mapping (from original)
+local Keys = {
+    [Enum.KeyCode.LeftShift] = "LS", [Enum.KeyCode.RightShift] = "RS",
+    [Enum.KeyCode.LeftControl] = "LC", [Enum.KeyCode.RightControl] = "RC",
+    [Enum.KeyCode.LeftAlt] = "LA", [Enum.KeyCode.RightAlt] = "RA",
+    [Enum.KeyCode.CapsLock] = "CAPS", [Enum.KeyCode.Return] = "ENT",
+    [Enum.KeyCode.PageDown] = "PGD", [Enum.KeyCode.PageUp] = "PGU",
+    [Enum.KeyCode.ScrollLock] = "SCL",
+    [Enum.KeyCode.One] = "1", [Enum.KeyCode.Two] = "2", [Enum.KeyCode.Three] = "3", [Enum.KeyCode.Four] = "4",
+    [Enum.KeyCode.Five] = "5", [Enum.KeyCode.Six] = "6", [Enum.KeyCode.Seven] = "7", [Enum.KeyCode.Eight] = "8",
+    [Enum.KeyCode.Nine] = "9", [Enum.KeyCode.Zero] = "0",
+    [Enum.KeyCode.KeypadOne] = "1", [Enum.KeyCode.KeypadTwo] = "2", [Enum.KeyCode.KeypadThree] = "3",
+    [Enum.KeyCode.KeypadFour] = "4", [Enum.KeyCode.KeypadFive] = "5", [Enum.KeyCode.KeypadSix] = "6",
+    [Enum.KeyCode.KeypadSeven] = "7", [Enum.KeyCode.KeypadEight] = "8", [Enum.KeyCode.KeypadNine] = "9", [Enum.KeyCode.KeypadZero] = "0",
+    [Enum.KeyCode.Minus] = "-", [Enum.KeyCode.Equals] = "=", [Enum.KeyCode.Tilde] = "~",
+    [Enum.KeyCode.LeftBracket] = "[", [Enum.KeyCode.RightBracket] = "]",
+    [Enum.KeyCode.LeftParenthesis] = "(", [Enum.KeyCode.RightParenthesis] = ")",
+    [Enum.KeyCode.Semicolon] = ";", [Enum.KeyCode.Quote] = "'",
+    [Enum.KeyCode.BackSlash] = "\\", [Enum.KeyCode.Comma] = ",", [Enum.KeyCode.Period] = ".",
+    [Enum.KeyCode.Slash] = "/", [Enum.KeyCode.Asterisk] = "*", [Enum.KeyCode.Plus] = "+",
+    [Enum.KeyCode.Backquote] = "`", [Enum.KeyCode.Insert] = "INS",
+    [Enum.UserInputType.MouseButton1] = "MB1", [Enum.UserInputType.MouseButton2] = "MB2", [Enum.UserInputType.MouseButton3] = "MB3",
+    [Enum.KeyCode.Backspace] = "BS", [Enum.KeyCode.Escape] = "ESC", [Enum.KeyCode.Space] = "SPC"
+}
+
+-- Main Library Structure
+local FlagCount = 0
+local function GetNextFlag()
+    FlagCount = FlagCount + 1
+    return tostring(FlagCount)
+end
+
+local function ChangeText(Object, NewText)
+    tweenService:Create(Object, TweenInfo.new(0.2), {TextTransparency = 0.5}):Play()
+    Object.Text = NewText
+    TaskWait(0.1)
+    tweenService:Create(Object, TweenInfo.new(0.2), {TextTransparency = 0}):Play()
+end
+
+function Library:Create(options)
+    options = options or {}
+    local config = {
+        Tabs = {},
+        Title = options.title or 'Custom UI'
+    }
+
+    local UI = {} -- Instances table
+    getgenv().UI = UI
+
+    -- Main GUI Creation (from original)
+    UI[1] = Instance.new("ScreenGui", coreguiService)
+    UI[1].Name = "CustomUILib"
+    UI[1].ZIndexBehavior = Enum.ZIndexBehavior.Global
+
+    UI[2] = Instance.new("Frame", UI[1])
+    UI[2].BorderSizePixel = 0
+    UI[2].BackgroundColor3 = Color3FromRGB(24, 24, 24)
+    UI[2].Size = UDim2New(0, 562, 0, 459)
+    UI[2].Position = UDim2New(0, 527, 0, 168)
+    UI[2].BorderColor3 = Color3FromRGB(0, 0, 0)
+    UI[2].Name = "BackgroundFrame"
+
+    UI[3] = Instance.new("UICorner", UI[2])
+    UI[3].Name = "BackgroundCorner"
+
+    UI[4] = Instance.new("UIStroke", UI[2])
+    UI[4].ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    UI[4].Name = "BackgroundStroke"
+    UI[4].Thickness = 2
+    UI[4].Color = Color3FromRGB(31, 33, 31)
+
+    UI[5] = Instance.new("TextLabel", UI[2])
+    UI[5].TextStrokeTransparency = 0
+    UI[5].BorderSizePixel = 0
+    UI[5].BackgroundColor3 = Color3FromRGB(255, 255, 255)
+    UI[5].TextSize = 16
+    UI[5].Font = Enum.Font.SourceSans
+    UI[5].TextColor3 = Color3FromRGB(255, 255, 255)
+    UI[5].BackgroundTransparency = 1
+    UI[5].Size = UDim2New(0, 81, 0, 20)
+    UI[5].BorderColor3 = Color3FromRGB(0, 0, 0)
+    UI[5].Text = config.Title
+    UI[5].Name = "MainTitle"
+    UI[5].Position = UDim2New(0, 15, 0, 12)
+    UI[5].RichText = true
+    UI[5].TextXAlignment = Enum.TextXAlignment.Left
+
+    UI[6] = Instance.new("Frame", UI[2])
+    UI[6].BackgroundColor3 = Color3FromRGB(255, 255, 255)
+    UI[6].Size = UDim2New(0, 1, 0, 16)
+    UI[6].Position = UDim2New(0, 98, 0, 14)
+    UI[6].BorderColor3 = Color3FromRGB(0, 0, 0)
+    UI[6].Name = "BackgroundAccent"
+
+    UI[7] = Instance.new("Frame", UI[2])
+    UI[7].BorderSizePixel = 0
+    UI[7].BackgroundColor3 = Color3FromRGB(255, 255, 255)
+    UI[7].Size = UDim2New(0, 456, 0, 16)
+    UI[7].Position = UDim2New(0, 105, 0, 14)
+    UI[7].BorderColor3 = Color3FromRGB(0, 0, 0)
+    UI[7].Name = "TabsList"
+    UI[7].BackgroundTransparency = 1
+
+    UI[9] = Instance.new("UIListLayout", UI[7])
+    UI[9].Padding = UDim.new(0, 5)
+    UI[9].SortOrder = Enum.SortOrder.LayoutOrder
+    UI[9].Name = "TabsListLayout"
+    UI[9].FillDirection = Enum.FillDirection.Horizontal
+
+    UI["a"] = Instance.new("TextLabel", UI[2])
+    UI["a"].TextWrapped = false
+    UI["a"].TextStrokeTransparency = 0
+    UI["a"].BorderSizePixel = 0
+    UI["a"].TextXAlignment = Enum.TextXAlignment.Right
+    UI["a"].TextScaled = false
+    UI["a"].BackgroundColor3 = Color3FromRGB(255, 255, 255)
+    UI["a"].TextSize = 16
+    UI["a"].Font = Enum.Font.SourceSans
+    UI["a"].TextColor3 = Color3FromRGB(255, 255, 255)
+    UI["a"].BackgroundTransparency = 1
+    UI["a"].Size = UDim2New(0, 452, 0, 19)
+    UI["a"].BorderColor3 = Color3FromRGB(0, 0, 0)
+    UI["a"].Text = "Powered by Custom UI Lib"
+    UI["a"].Name = "CreditTitle"
+    UI["a"].Position = UDim2New(0, 96, 0, 428)
+
+    UI["b"] = Instance.new("Frame", UI[2])
+    UI["b"].BorderSizePixel = 0
+    UI["b"].BackgroundColor3 = Color3FromRGB(17, 17, 17)
+    UI["b"].Size = UDim2New(0, 533, 0, 378)
+    UI["b"].Position = UDim2New(0.027, 0, 0.095, 0)
+    UI["b"].BorderColor3 = Color3FromRGB(0, 0, 0)
+    UI["b"].Name = "MainFrame"
+
+    -- Shadow frames (from original)
+    local MainFrameShadow1 = Instance.new("Frame", UI["b"])
+    MainFrameShadow1.Name = "MainFrameShadow1"
+    MainFrameShadow1.ZIndex = 2
+    MainFrameShadow1.Size = UDim2.new(1, 0, 0.039682541, 0)
+    MainFrameShadow1.BorderColor3 = Color3.fromRGB(0, 0, 0)
+    MainFrameShadow1.Position = UDim2.new(0, 0, 0.960317433, 0)
+    MainFrameShadow1.BorderSizePixel = 0
+    MainFrameShadow1.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+    
+    local MF_SHADOW1 = Instance.new("UIGradient", MainFrameShadow1)
+    MF_SHADOW1.Name = "MF_SHADOW1"
+    MF_SHADOW1.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.004552352242171764, 0.11475414037704468),
+        NumberSequenceKeypoint.new(0.030349012464284897, 0.3606557846069336), NumberSequenceKeypoint.new(0.6358118057250977, 1),
+        NumberSequenceKeypoint.new(0.9998999834060669, 1), NumberSequenceKeypoint.new(1, 0)
+    })
+    MF_SHADOW1.Rotation = -90
+
+    local MainFrameShadow2 = Instance.new("Frame", UI["b"])
+    MainFrameShadow2.Name = "MainFrameShadow2"
+    MainFrameShadow2.ZIndex = 2
+    MainFrameShadow2.Size = UDim2.new(1, 0, 0.0399999991, 0)
+    MainFrameShadow2.BorderColor3 = Color3.fromRGB(0, 0, 0)
+    MainFrameShadow2.BorderSizePixel = 0
+    MainFrameShadow2.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+    
+    local MF_SHADOW2 = Instance.new("UIGradient", MainFrameShadow2)
+    MF_SHADOW2.Name = "MF_SHADOW2"
+    MF_SHADOW2.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.004552352242171764, 0.11475414037704468),
+        NumberSequenceKeypoint.new(0.030349012464284897, 0.3606557846069336), NumberSequenceKeypoint.new(0.6358118057250977, 1),
+        NumberSequenceKeypoint.new(0.9998999834060669, 1), NumberSequenceKeypoint.new(1, 0)
+    })
+    MF_SHADOW2.Rotation = 90
+
+    UI["c"] = Instance.new("UICorner", UI["b"])
+    UI["c"].Name = "MainFrameCorner"
+
+    UI["d"] = Instance.new("UIStroke", UI["b"])
+    UI["d"].ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    UI["d"].Name = "MainFrameStroke"
+    UI["d"].Color = Color3FromRGB(29, 29, 29)
+
+    UI["e"] = Instance.new("Folder", UI[2])
+    UI["e"].Name = "Sections"
+
+    -- Shadow image (from original)
+    local Shadow1 = Instance.new("ImageLabel", UI[2])
+    Shadow1.Name = "Shadow1"
+    Shadow1.AnchorPoint = Vector2.new(0.5, 0.5)
+    Shadow1.ZIndex = 0
+    Shadow1.Size = UDim2.new(1.7, 0, 2.843, 0)
+    Shadow1.BorderColor3 = Color3.fromRGB(0, 0, 0)
+    Shadow1.Rotation = 90
+    Shadow1.BackgroundTransparency = 1
+    Shadow1.Position = UDim2.new(0.468, 0, 0.495, 0)
+    Shadow1.BorderSizePixel = 0
+    Shadow1.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    Shadow1.ImageColor3 = Color3.fromRGB(0, 0, 0)
+    Shadow1.ScaleType = Enum.ScaleType.Tile
+    Shadow1.Image = "rbxassetid://8992230677"
+    Shadow1.SliceCenter = Rect.new(Vector2.new(0, 0), Vector2.new(99, 99))
+
+    -- Animated credit text coroutine
+    local texts = {"UI Loaded", "Ready to Use"}
+    coroutine.wrap(function()
+        while TaskWait(2) do
+            for _, text in ipairs(texts) do
+                ChangeText(UI["a"], text)
+                TaskWait(2)
+            end
+        end
+    end)()
+
+    -- Tab Creation Function (from original)
+    function config:Tab(tabName)
+        if type(tabName) ~= "string" then return end
+
+        local tabConfig = { Sections = {} }
+
+        local textWidth = GetTextBoundary(tabName, Enum.Font.SourceSans, 16)
+        local tabButton = Instance.new("TextButton", UI[7])
+        tabButton.TextStrokeTransparency = 0
+        tabButton.BorderSizePixel = 0
+        tabButton.TextSize = 16
+        tabButton.TextColor3 = Color3FromRGB(137, 137, 139)
+        tabButton.BackgroundColor3 = Color3FromRGB(255, 255, 255)
+        tabButton.Font = Enum.Font.SourceSans
+        tabButton.Size = UDim2New(0, textWidth, 1, 0)
+        tabButton.BackgroundTransparency = 1
+        tabButton.Name = "TabButton"
+        tabButton.BorderColor3 = Color3FromRGB(0, 0, 0)
+        tabButton.Text = tabName
+
+        local mainSectionFrame = Instance.new("Frame", UI["e"])
+        mainSectionFrame.Active = true
+        mainSectionFrame.BorderSizePixel = 0
+        mainSectionFrame.BackgroundColor3 = Color3FromRGB(255, 255, 255)
+        mainSectionFrame.Name = "MainSectionFrame"
+        mainSectionFrame.Position = UDim2New(0.027, 0, 0.095, 0)
+        mainSectionFrame.Size = UDim2New(0, 530, 0, 378)
+        mainSectionFrame.BorderColor3 = Color3FromRGB(0, 0, 0)
+        mainSectionFrame.BackgroundTransparency = 1
+
+        -- Left Column
+        local leftColumn = Instance.new("ScrollingFrame", mainSectionFrame)
+        leftColumn.Active = true
+        leftColumn.BorderSizePixel = 0
+        leftColumn.BackgroundColor3 = Color3FromRGB(255, 255, 255)
+        leftColumn.Name = "Left"
+        leftColumn.ScrollBarImageTransparency = 0
+        leftColumn.Size = UDim2New(0, 265, 1, 0)
+        leftColumn.ScrollBarImageColor3 = Color3FromRGB(0, 255, 255)
+        leftColumn.BorderColor3 = Color3FromRGB(0, 0, 0)
+        leftColumn.ScrollBarThickness = 3
+        leftColumn.BackgroundTransparency = 1
+        leftColumn.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        leftColumn.Position = UDim2New(0, 0, 0, 0)
+        leftColumn.BottomImage = ""
+        leftColumn.TopImage = ""
+
+        theme_event.Event:Connect(function()
+            leftColumn.ScrollBarImageColor3 = theme.scroll or Color3FromRGB(0, 255, 255)
+        end)
+
+        local leftPadding = Instance.new("UIPadding", leftColumn)
+        leftPadding.PaddingTop = UDim.new(0, 18)
+        leftPadding.Name = "LeftColumnPadding"
+        leftPadding.PaddingLeft = UDim.new(0, 7)
+
+        -- Right Column
+        local rightColumn = Instance.new("ScrollingFrame", mainSectionFrame)
+        rightColumn.Active = true
+        rightColumn.BorderSizePixel = 0
+        rightColumn.BackgroundColor3 = Color3FromRGB(255, 255, 255)
+        rightColumn.Name = "Right"
+        rightColumn.ScrollBarImageTransparency = 0
+        rightColumn.Size = UDim2New(0, 265, 1, 0)
+        rightColumn.ScrollBarImageColor3 = Color3FromRGB(0, 255, 255)
+        rightColumn.BorderColor3 = Color3FromRGB(0, 0, 0)
+        rightColumn.ScrollBarThickness = 3
+        rightColumn.BackgroundTransparency = 1
+        rightColumn.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        rightColumn.Position = UDim2New(0, 265, 0, 0)
+        rightColumn.BottomImage = ""
+        rightColumn.TopImage = ""
+
+        theme_event.Event:Connect(function()
+            rightColumn.ScrollBarImageColor3 = theme.scroll or Color3FromRGB(0, 255, 255)
+        end)
+
+        local rightPadding = Instance.new("UIPadding", rightColumn)
+        rightPadding.PaddingTop = UDim.new(0, 18)
+        rightPadding.PaddingRight = UDim.new(0, 7)
+        rightPadding.PaddingLeft = UDim.new(0, 6)
+        rightPadding.Name = "RightColumnPadding"
+
+        local leftListLayout = Instance.new("UIListLayout", leftColumn)
+        leftListLayout.Name = "LeftColumnList"
+        leftListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        leftListLayout.Padding = UDim.new(0, 19)
+
+        local rightListLayout = Instance.new("UIListLayout", rightColumn)
+        rightListLayout.Name = "RightColumnList"
+        rightListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        rightListLayout.Padding = UDim.new(0, 19)
+
+        leftListLayout.Changed:Connect(function()
+            leftColumn.CanvasSize = UDim2New(0, 0, 0, 100 + leftListLayout.AbsoluteContentSize.Y)
+        end)
+
+        rightListLayout.Changed:Connect(function()
+            rightColumn.CanvasSize = UDim2New(0, 0, 0, 100 + rightListLayout.AbsoluteContentSize.Y)
+        end)
+
+        tabConfig.Button = tabButton
+        tabConfig.MainSectionFrame = mainSectionFrame
+        tabConfig.Left = leftColumn
+        tabConfig.Right = rightColumn
+
+        function tabConfig:Select()
+            for _, v in pairs(UI["e"]:GetChildren()) do
+                if v:IsA("UIListLayout") then continue end
+                v.Visible = false
+            end
+            for _, v in pairs(UI[7]:GetChildren()) do
+                if v:IsA("TextButton") then
+                    v.TextColor3 = Color3FromRGB(137, 137, 139)
+                end
+            end
+            tabConfig.Button.TextColor3 = Color3FromRGB(255, 255, 255)
+            tabConfig.MainSectionFrame.Visible = true
+        end
+
+        tabButton.MouseButton1Click:Connect(tabConfig.Select)
+
+        -- Select first tab by default
+        if #config.Tabs == 0 then
+            tabConfig:Select()
+        end
+
+        table.insert(config.Tabs, tabConfig)
+
+        -- Section Creation
+        function tabConfig:Section(sectionName, side)
+            if type(sectionName) ~= "string" or type(side) ~= "string" then return end
+
+            local sectionSide = (side == "right") and tabConfig.Right or tabConfig.Left
+            local options = {}
+
+            local columnFrame = Instance.new("Frame", sectionSide)
+            columnFrame.BorderSizePixel = 0
+            columnFrame.BackgroundColor3 = Color3FromRGB(28, 28, 28)
+            columnFrame.Size = UDim2New(0, 247, 0, 20)
+            columnFrame.Position = UDim2New(0, 6, 0, 0)
+            columnFrame.BorderColor3 = Color3FromRGB(0, 0, 0)
+            columnFrame.Name = "Column"
+
+            local columnStroke = Instance.new("UIStroke", columnFrame) -- Fixed from UIStroke to UISTroke if needed; assume UIStroke
+            columnStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+            columnStroke.Name = "ColumnStroke"
+            columnStroke.Color = Color3FromRGB(37, 37, 37)
+
+            local columnCorner = Instance.new("UICorner", columnFrame)
+            columnCorner.Name = "ColumnCorner"
+
+            local sectionTitle = Instance.new("TextLabel", columnFrame)
+            sectionTitle.TextStrokeTransparency = 0
+            sectionTitle.BorderSizePixel = 0
+            sectionTitle.TextXAlignment = Enum.TextXAlignment.Left
+            sectionTitle.BackgroundColor3 = Color3FromRGB(255, 255, 255)
+            sectionTitle.TextSize = 14
+            sectionTitle.Font = Enum.Font.SourceSans
+            sectionTitle.TextColor3 = Color3FromRGB(255, 255, 255)
+            sectionTitle.BackgroundTransparency = 1
+            sectionTitle.Size = UDim2New(0, 229, 0, 20) -- Adjusted for -4 offset
+            sectionTitle.BorderColor3 = Color3FromRGB(0, 0, 0)
+            sectionTitle.Text = sectionName
+            sectionTitle.Name = "ColumnTitle"
+            sectionTitle.Position = UDim2New(0, 8, 0, 0)
+
+            local columnListLayout = Instance.new("UIListLayout", columnFrame)
+            columnListLayout.Padding = UDim.new(0, 13)
+            columnListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+            columnListLayout.Name = "ColumnListLayout"
+
+            local columnPadding = Instance.new("UIPadding", columnFrame)
+            columnPadding.Name = "ColumnPadding"
+            columnPadding.PaddingLeft = UDim.new(0, 9)
+
+            local componentsFrame = Instance.new("Frame", columnFrame)
+            componentsFrame.BorderSizePixel = 0
+            componentsFrame.BackgroundColor3 = Color3FromRGB(255, 255, 255)
+            componentsFrame.Size = UDim2New(0, 229, 0, 0)
+            componentsFrame.Position = UDim2New(0, 0, 0, 33) -- Adjusted for title height
+            componentsFrame.BorderColor3 = Color3FromRGB(0, 0, 0)
+            componentsFrame.Name = tostring(math.random(10000, 16384))
+            componentsFrame.BackgroundTransparency = 1
+
+            local componentsListLayout = Instance.new("UIListLayout", componentsFrame)
+            componentsListLayout.Padding = UDim.new(0, 4)
+            componentsListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+            componentsListLayout.Name = "ColumnComponentsList"
+
+            local function updateSize(sizeY)
+                componentsFrame.Size = componentsFrame.Size + UDim2New(0, 0, 0, sizeY)
+                columnFrame.Size = UDim2New(0, 247, 0, 42 + componentsListLayout.AbsoluteContentSize.Y)
+            end
+
+            -- Component Definitions (Toggle, Slider, etc. - ported from original components)
+            -- Toggle
+            function options:Toggle(cfg)
+                cfg = cfg or {}
+                local title = cfg.title or "Toggle"
+                local default = cfg.default or false
+                local callback = cfg.callback or function() end
+                local flag = cfg.flag or GetNextFlag()
+
+                local toggleFrame = Instance.new("Frame", componentsFrame)
+                toggleFrame.Size = UDim2New(1, 0, 0, 20)
+                toggleFrame.BackgroundTransparency = 1
+
+                local toggleLabel = Instance.new("TextLabel", toggleFrame)
+                toggleLabel.Size = UDim2New(1, -40, 1, 0)
+                toggleLabel.BackgroundTransparency = 1
+                toggleLabel.Text = title
+                toggleLabel.TextColor3 = Color3FromRGB(255, 255, 255)
+                toggleLabel.TextSize = 14
+                toggleLabel.Font = Enum.Font.SourceSans
+                toggleLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+                local toggleButton = Instance.new("TextButton", toggleFrame)
+                toggleButton.Size = UDim2New(0, 30, 0, 16)
+                toggleButton.Position = UDim2New(1, -35, 0.5, -8)
+                toggleButton.BackgroundColor3 = default and Color3FromRGB(0, 255, 0) or Color3FromRGB(255, 0, 0)
+                toggleButton.Text = ""
+                toggleButton.Font = Enum.Font.SourceSans
+                toggleButton.TextSize = 14
+                toggleButton.BorderSizePixel = 0
+
+                local toggleCorner = Instance.new("UICorner", toggleButton)
+                toggleCorner.CornerRadius = UDim.new(0, 4)
+
+                local state = default
+                toggleButton.MouseButton1Click:Connect(function()
+                    state = not state
+                    toggleButton.BackgroundColor3 = state and Color3FromRGB(0, 255, 0) or Color3FromRGB(255, 0, 0)
+                    callback(state)
+                end)
+
+                updateSize(24)
+                return {
+                    Set = function(self, newState)
+                        state = newState
+                        toggleButton.BackgroundColor3 = state and Color3FromRGB(0, 255, 0) or Color3FromRGB(255, 0, 0)
+                        callback(state)
+                    end
+                }
+            end
+
+            -- Slider
+            function options:Slider(cfg)
+                cfg = cfg or {}
+                local title = cfg.title or "Slider"
+                local suffix = cfg.suffix or ""
+                local min = cfg.min or 0
+                local max = cfg.max or 100
+                local default = cfg.default or min
+                local float = cfg.float or 0
+                local callback = cfg.callback or function() end
+
+                local sliderFrame = Instance.new("Frame", componentsFrame)
+                sliderFrame.Size = UDim2New(1, 0, 0, 40)
+                sliderFrame.BackgroundTransparency = 1
+
+                local sliderLabel = Instance.new("TextLabel", sliderFrame)
+                sliderLabel.Size = UDim2New(1, 0, 0, 20)
+                sliderLabel.BackgroundTransparency = 1
+                sliderLabel.Text = title .. ": " .. default .. suffix
+                sliderLabel.TextColor3 = Color3FromRGB(255, 255, 255)
+                sliderLabel.TextSize = 14
+                sliderLabel.Font = Enum.Font.SourceSans
+                sliderLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+                local sliderBar = Instance.new("Frame", sliderFrame)
+                sliderBar.Size = UDim2New(1, 0, 0, 10)
+                sliderBar.Position = UDim2New(0, 0, 1, -15)
+                sliderBar.BackgroundColor3 = Color3FromRGB(50, 50, 50)
+                sliderBar.BorderSizePixel = 0
+
+                local sliderFill = Instance.new("Frame", sliderBar)
+                sliderFill.Size = UDim2New((default - min) / (max - min), 0, 1, 0)
+                sliderFill.BackgroundColor3 = Color3FromRGB(0, 255, 0)
+                sliderFill.BorderSizePixel = 0
+
+                local sliderCorner = Instance.new("UICorner", sliderBar)
+                sliderCorner.CornerRadius = UDim.new(0, 5)
+                local fillCorner = Instance.new("UICorner", sliderFill)
+                fillCorner.CornerRadius = UDim.new(0, 5)
+
+                local dragging = false
+                sliderBar.InputBegan:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                        dragging = true
+                    end
+                end)
+
+                inputService.InputEnded:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                        dragging = false
+                    end
+                end)
+
+                inputService.InputChanged:Connect(function(input)
+                    if dragging and input == Mouse.Move then
+                        local percent = math.clamp((Mouse.X - sliderBar.AbsolutePosition.X) / sliderBar.AbsoluteSize.X, 0, 1)
+                        local value = min + (max - min) * percent
+                        value = math.floor(value * 10^float) / 10^float
+                        sliderFill.Size = UDim2New(percent, 0, 1, 0)
+                        sliderLabel.Text = title .. ": " .. value .. suffix
+                        callback(value)
+                    end
+                end)
+
+                updateSize(44)
+                return {
+                    Set = function(self, value)
+                        value = math.clamp(value, min, max)
+                        local percent = (value - min) / (max - min)
+                        sliderFill.Size = UDim2New(percent, 0, 1, 0)
+                        sliderLabel.Text = title .. ": " .. value .. suffix
+                        callback(value)
+                    end
+                }
+            end
+
+            -- Dropdown
+            function options:Dropdown(cfg)
+                cfg = cfg or {}
+                local title = cfg.title or "Dropdown"
+                local values = cfg.values or {}
+                local default = cfg.default or values[1]
+                local multi = cfg.multi or false
+                local callback = cfg.callback or function() end
+
+                local dropdownFrame = Instance.new("Frame", componentsFrame)
+                dropdownFrame.Size = UDim2New(1, 0, 0, 30)
+                dropdownFrame.BackgroundTransparency = 1
+
+                local dropdownLabel = Instance.new("TextLabel", dropdownFrame)
+                dropdownLabel.Size = UDim2New(1, -20, 0, 20)
+                dropdownLabel.BackgroundTransparency = 1
+                dropdownLabel.Text = title .. ": " .. default
+                dropdownLabel.TextColor3 = Color3FromRGB(255, 255, 255)
+                dropdownLabel.TextSize = 14
+                dropdownLabel.Font = Enum.Font.SourceSans
+                dropdownLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+                local dropdownButton = Instance.new("TextButton", dropdownFrame)
+                dropdownButton.Size = UDim2New(0, 100, 0, 20)
+                dropdownButton.Position = UDim2New(1, -105, 0, 5)
+                dropdownButton.BackgroundColor3 = Color3FromRGB(40, 40, 40)
+                dropdownButton.Text = "▼"
+                dropdownButton.TextColor3 = Color3FromRGB(255, 255, 255)
+                dropdownButton.Font = Enum.Font.SourceSans
+                dropdownButton.TextSize = 14
+                dropdownButton.BorderSizePixel = 0
+
+                local dropdownList = Instance.new("Frame", dropdownFrame)
+                dropdownList.Size = UDim2New(1, 0, 0, 0)
+                dropdownList.Position = UDim2New(0, 0, 1, 0)
+                dropdownList.BackgroundColor3 = Color3FromRGB(30, 30, 30)
+                dropdownList.BorderSizePixel = 0
+                dropdownList.Visible = false
+
+                local listLayout = Instance.new("UIListLayout", dropdownList)
+                listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+                listLayout.Padding = UDim.new(0, 2)
+
+                local listCorner = Instance.new("UICorner", dropdownList)
+                listCorner.CornerRadius = UDim.new(0, 4)
+
+                local open = false
+                dropdownButton.MouseButton1Click:Connect(function()
+                    open = not open
+                    dropdownList.Visible = open
+                    dropdownList.Size = open and UDim2New(1, 0, 0, #values * 22) or UDim2New(1, 0, 0, 0)
+                end)
+
+                for _, value in ipairs(values) do
+                    local listItem = Instance.new("TextButton", dropdownList)
+                    listItem.Size = UDim2New(1, 0, 0, 20)
+                    listItem.BackgroundColor3 = Color3FromRGB(35, 35, 35)
+                    listItem.Text = value
+                    listItem.TextColor3 = Color3FromRGB(255, 255, 255)
+                    listItem.Font = Enum.Font.SourceSans
+                    listItem.TextSize = 14
+                    listItem.BorderSizePixel = 0
+
+                    local itemCorner = Instance.new("UICorner", listItem)
+                    itemCorner.CornerRadius = UDim.new(0, 2)
+
+                    listItem.MouseButton1Click:Connect(function()
+                        dropdownLabel.Text = title .. ": " .. value
+                        callback(multi and {value} or value) -- Simplified for single; extend for multi
+                        open = false
+                        dropdownList.Visible = false
+                    end)
+                end
+
+                updateSize(34)
+                return {
+                    Refresh = function(self, newValues)
+                        -- Rebuild list
+                    end
+                }
+            end
+
+            -- Colorpicker (simplified)
+            function options:Colorpicker(cfg)
+                cfg = cfg or {}
+                local title = cfg.title or "Colorpicker"
+                local default = cfg.default or Color3FromRGB(255, 255, 255)
+                local transparency = cfg.transparency or 0
+                local callback = cfg.callback or function() end
+
+                -- Implement color picker logic (use a frame with hue/sat/val sliders or external lib hook)
+                -- For brevity, placeholder button that prints
+                local cpFrame = Instance.new("TextButton", componentsFrame)
+                cpFrame.Size = UDim2New(1, 0, 0, 25)
+                cpFrame.BackgroundColor3 = default
+                cpFrame.Text = title
+                cpFrame.TextColor3 = Color3FromRGB(255, 255, 255)
+                cpFrame.Font = Enum.Font.SourceSans
+                cpFrame.TextSize = 14
+                cpFrame.BorderSizePixel = 0
+
+                cpFrame.MouseButton1Click:Connect(function()
+                    -- Open color picker dialog (custom or use Color3.fromHSV(math.random(),1,1))
+                    local newColor = Color3.fromRGB(math.random(0,255), math.random(0,255), math.random(0,255))
+                    cpFrame.BackgroundColor3 = newColor
+                    callback(newColor, transparency)
+                end)
+
+                local cpCorner = Instance.new("UICorner", cpFrame)
+                cpCorner.CornerRadius = UDim.new(0, 4)
+
+                updateSize(29)
+                return {
+                    Set = function(self, color)
+                        cpFrame.BackgroundColor3 = color
+                    end
+                }
+            end
+
+            -- Button
+            function options:Button(cfg)
+                cfg = cfg or {}
+                local title = cfg.title or "Button"
+                local callback = cfg.callback or function() end
+
+                local btnFrame = Instance.new("TextButton", componentsFrame)
+                btnFrame.Size = UDim2New(1, 0, 0, 25)
+                btnFrame.BackgroundColor3 = Color3FromRGB(40, 40, 40)
+                btnFrame.Text = title
+                btnFrame.TextColor3 = Color3FromRGB(255, 255, 255)
+                btnFrame.Font = Enum.Font.SourceSans
+                btnFrame.TextSize = 14
+                btnFrame.BorderSizePixel = 0
+
+                local btnCorner = Instance.new("UICorner", btnFrame)
+                btnCorner.CornerRadius = UDim.new(0, 4)
+
+                btnFrame.MouseButton1Click:Connect(callback)
+
+                updateSize(29)
+            end
+
+            -- Label
+            function options:Label(text)
+                local lbl = Instance.new("TextLabel", componentsFrame)
+                lbl.Size = UDim2New(1, 0, 0, 20)
+                lbl.BackgroundTransparency = 1
+                lbl.Text = text or ""
+                lbl.TextColor3 = Color3FromRGB(255, 255, 255)
+                lbl.TextSize = 14
+                lbl.Font = Enum.Font.SourceSans
+                lbl.TextXAlignment = Enum.TextXAlignment.Left
+
+                updateSize(24)
+                return {
+                    ChangeText = function(self, newText)
+                        lbl.Text = newText
+                    end
+                }
+            end
+
+            -- Keybind
+            function options:Keybind(cfg)
+                cfg = cfg or {}
+                local title = cfg.title or "Keybind"
+                local callback = cfg.callback or function() end
+
+                local kbFrame = Instance.new("Frame", componentsFrame)
+                kbFrame.Size = UDim2New(1, 0, 0, 25)
+                kbFrame.BackgroundTransparency = 1
+
+                local kbLabel = Instance.new("TextLabel", kbFrame)
+                kbLabel.Size = UDim2New(1, -80, 1, 0)
+                kbLabel.BackgroundTransparency = 1
+                kbLabel.Text = title .. ": [None]"
+                kbLabel.TextColor3 = Color3FromRGB(255, 255, 255)
+                kbLabel.TextSize = 14
+                kbLabel.Font = Enum.Font.SourceSans
+                kbLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+                local kbButton = Instance.new("TextButton", kbFrame)
+                kbButton.Size = UDim2New(0, 70, 0, 20)
+                kbButton.Position = UDim2New(1, -75, 0.5, -10)
+                kbButton.BackgroundColor3 = Color3FromRGB(40, 40, 40)
+                kbButton.Text = "[None]"
+                kbButton.TextColor3 = Color3FromRGB(255, 255, 255)
+                kbButton.Font = Enum.Font.SourceSans
+                kbButton.TextSize = 14
+                kbButton.BorderSizePixel = 0
+
+                local kbCorner = Instance.new("UICorner", kbButton)
+                kbCorner.CornerRadius = UDim.new(0, 4)
+
+                local binding = false
+                kbButton.MouseButton1Click:Connect(function()
+                    binding = true
+                    kbButton.Text = "..."
+                end)
+
+                inputService.InputBegan:Connect(function(input)
+                    if binding then
+                        local key = Keys[input.KeyCode] or input.KeyCode.Name
+                        kbButton.Text = "[" .. key .. "]"
+                        kbLabel.Text = title .. ": [" .. key .. "]"
+                        callback(key)
+                        binding = false
+                    end
+                end)
+
+                updateSize(29)
+                return {
+                    Set = function(self, key)
+                        kbButton.Text = "[" .. key .. "]"
+                        kbLabel.Text = title .. ": [" .. key .. "]"
+                    end
+                }
+            end
+
+            -- BoneSelector (from original, simplified due to truncation)
+            function options:BoneSelector(cfg)
+                cfg = cfg or {}
+                local callback = cfg.callback or function() end
+                local multi = cfg.multi or false
+                local default = cfg.default or ""
+
+                -- Create bone selector UI (R15/R6 buttons as per original)
+                local boneFrame = Instance.new("Frame", componentsFrame)
+                boneFrame.Size = UDim2New(1, 0, 0, 316)
+                boneFrame.BackgroundColor3 = Color3FromRGB(16, 16, 16)
+                boneFrame.BorderSizePixel = 0
+
+                local boneStroke = Instance.new("UIStroke", boneFrame)
+                boneStroke.Color = Color3FromRGB(36, 36, 36)
+                boneStroke.Thickness = 1
+
+                local boneCorner = Instance.new("UICorner", boneFrame)
+
+                -- R15 Frame and buttons (simplified)
+                local r15Frame = Instance.new("Frame", boneFrame)
+                r15Frame.Size = UDim2New(0, 217, 0, 308)
+                r15Frame.BackgroundTransparency = 1
+                r15Frame.Position = UDim2New(0.026, 0, 0.019, 0)
+
+                local bones = {"Head", "HumanoidRootPart", "LeftHand", "RightHand", "LeftFoot", "RightFoot"} -- Add more
+                for i, bone in ipairs(bones) do
+                    local btn = Instance.new("TextButton", r15Frame)
+                    btn.Size = UDim2New(0, 60, 0, 30)
+                    btn.Position = UDim2New(0, (i-1)*70 % 217, 0, math.floor((i-1)/4)*80)
+                    btn.BackgroundColor3 = Color3FromRGB(27, 27, 27)
+                    btn.Text = bone
+                    btn.TextColor3 = Color3FromRGB(255, 255, 255)
+                    btn.Font = Enum.Font.SourceSans
+                    btn.TextSize = 12
+                    btn.BorderSizePixel = 2
+                    btn.BorderColor3 = Color3FromRGB(36, 36, 36)
+
+                    btn.MouseButton1Click:Connect(function()
+                        callback(bone)
+                    end)
+                end
+
+                updateSize(320)
+                return {
+                    GetValue = function() return default end
+                }
+            end
+
+            -- PlayerList (from original, simplified)
+            function options:PlayerList()
+                -- Implement scrolling list of players
+                local plFrame = Instance.new("ScrollingFrame", componentsFrame)
+                plFrame.Size = UDim2New(1, 0, 0, 200)
+                plFrame.BackgroundColor3 = Color3FromRGB(30, 30, 30)
+                plFrame.BorderSizePixel = 0
+                plFrame.ScrollBarThickness = 6
+                plFrame.CanvasSize = UDim2New(0, 0, 0, 0)
+
+                local plLayout = Instance.new("UIListLayout", plFrame)
+                plLayout.SortOrder = Enum.SortOrder.Name
+
+                local function refreshPlayers()
+                    plFrame:ClearAllChildren()
+                    plLayout.Parent = plFrame
+                    for _, player in ipairs(playerService:GetPlayers()) do
+                        if player ~= LocalPlayer then
+                            local plItem = Instance.new("TextButton", plFrame)
+                            plItem.Size = UDim2New(1, 0, 0, 25)
+                            plItem.BackgroundColor3 = Color3FromRGB(40, 40, 40)
+                            plItem.Text = player.Name
+                            plItem.TextColor3 = Color3FromRGB(255, 255, 255)
+                            plItem.Font = Enum.Font.SourceSans
+                            plItem.TextSize = 14
+                            plItem.BorderSizePixel = 0
+                        end
+                    end
+                    plFrame.CanvasSize = UDim2New(0, 0, 0, #plFrame:GetChildren() * 25)
+                end
+
+                refreshPlayers()
+                playerService.ChildAdded:Connect(refreshPlayers)
+                playerService.ChildRemoved:Connect(refreshPlayers)
+
+                updateSize(204)
+                return {
+                    GetCurrentPlayer = function() return LocalPlayer.Name end, -- Simplified
+                    GetPlayers = function() return playerService:GetPlayers() end
+                }
+            end
+
+            -- TextBox
+            function options:TextBox(cfg)
+                cfg = cfg or {}
+                local title = cfg.title or "TextBox"
+                local default = cfg.default or ""
+                local callback = cfg.callback or function() end
+
+                local tbFrame = Instance.new("Frame", componentsFrame)
+                tbFrame.Size = UDim2New(1, 0, 0, 30)
+                tbFrame.BackgroundTransparency = 1
+
+                local tbLabel = Instance.new("TextLabel", tbFrame)
+                tbLabel.Size = UDim2New(1, 0, 0, 15)
+                tbLabel.BackgroundTransparency = 1
+                tbLabel.Text = title
+                tbLabel.TextColor3 = Color3FromRGB(255, 255, 255)
+                tbLabel.TextSize = 14
+                tbLabel.Font = Enum.Font.SourceSans
+                tbLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+                local tbBox = Instance.new("TextBox", tbFrame)
+                tbBox.Size = UDim2New(1, 0, 0, 15)
+                tbBox.Position = UDim2New(0, 0, 0, 15)
+                tbBox.BackgroundColor3 = Color3FromRGB(40, 40, 40)
+                tbBox.Text = default
+                tbBox.TextColor3 = Color3FromRGB(255, 255, 255)
+                tbBox.Font = Enum.Font.SourceSans
+                tbBox.TextSize = 14
+                tbBox.BorderSizePixel = 0
+                tbBox.TextXAlignment = Enum.TextXAlignment.Left
+
+                local tbCorner = Instance.new("UICorner", tbBox)
+                tbCorner.CornerRadius = UDim.new(0, 4)
+
+                tbBox.FocusLost:Connect(function()
+                    callback(tbBox.Text)
+                end)
+
+                updateSize(34)
+                return {
+                    Set = function(self, text)
+                        tbBox.Text = text
+                    end
+                }
+            end
+
+            table.insert(tabConfig.Sections, {options = options})
+            return options
+        end
+
+        return tabConfig
+    end
+
+    -- Utility Functions
+    function Library:Watermark(text)
+        -- Set watermark text
+        UI[5].Text = text
+    end
+
+    function Library:KeybindsList()
+        -- Implement keybinds overlay if needed
+        print("Keybinds list enabled")
+    end
+
+    return config
+end
+
+-- Export as module
+return Library
